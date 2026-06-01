@@ -56,7 +56,7 @@ const navigateTo = (path: string) => {
   justify-content: space-between;
   align-items: center;
   padding: var(--spacing-sm) var(--spacing-xl);
-  background-color: rgba(15, 17, 21, 0.95);
+  background-color: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border);
   height: 60px;
 }
@@ -94,8 +94,8 @@ const navigateTo = (path: string) => {
 }
 
 .nav-pill button.active {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: var(--color-text-main);
+  background-color: var(--color-primary);
+  color: #ffffff;
 }
 
 .right-actions {

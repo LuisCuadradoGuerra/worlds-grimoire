@@ -2,6 +2,11 @@
 import { Clock, Briefcase, Settings, Image, Layout, Tag } from 'lucide-vue-next';
 import WorldGraph from '../components/WorldGraph.vue';
 import GlobalHeader from '../components/GlobalHeader.vue';
+import WorldSettingsModal from '../components/WorldSettingsModal.vue';
+import WorldTypesModal from '../components/WorldTypesModal.vue';
+import WorldMediaModal from '../components/WorldMediaModal.vue';
+import WorldThemeModal from '../components/WorldThemeModal.vue';
+import { ref } from 'vue';
 
 const recentCards = [
   { id: 1, title: 'Cascadas del Purgatorio', type: 'Ubicación' },
@@ -15,6 +20,30 @@ const managementOptions = [
   { id: 'tema', label: 'Tema', icon: Layout },
   { id: 'config', label: 'Configuración', icon: Settings },
 ];
+
+const isSettingsModalOpen = ref(false);
+const isTypesModalOpen = ref(false);
+const isMediaModalOpen = ref(false);
+const isThemeModalOpen = ref(false);
+
+const selectedGraphTypes = ref<string[]>([]);
+const currentTheme = ref('oscuro');
+
+const handleManageAction = (id: string) => {
+  if (id === 'config') isSettingsModalOpen.value = true;
+  else if (id === 'tipos') isTypesModalOpen.value = true;
+  else if (id === 'medios') isMediaModalOpen.value = true;
+  else if (id === 'tema') isThemeModalOpen.value = true;
+};
+
+const handleUpdateTypes = (types: string[]) => {
+  selectedGraphTypes.value = types;
+};
+
+const handleSelectTheme = (themeId: string) => {
+  currentTheme.value = themeId;
+  document.documentElement.setAttribute('data-theme', themeId);
+};
 </script>
 
 <template>
@@ -44,7 +73,7 @@ const managementOptions = [
         <div class="management-area">
           <h2>Gestionar</h2>
           <div class="management-grid">
-            <button v-for="opt in managementOptions" :key="opt.id" class="manage-btn">
+            <button v-for="opt in managementOptions" :key="opt.id" class="manage-btn" @click="handleManageAction(opt.id)">
               <component :is="opt.icon" :size="24" class="manage-icon" />
               <span>{{ opt.label }}</span>
             </button>
@@ -53,17 +82,41 @@ const managementOptions = [
       </div>
 
       <div class="graph-section">
-        <WorldGraph />
+        <WorldGraph :selected-types="selectedGraphTypes" />
       </div>
     </main>
+
+    <WorldSettingsModal 
+      :is-open="isSettingsModalOpen" 
+      @close="isSettingsModalOpen = false" 
+    />
+
+    <WorldTypesModal
+      :is-open="isTypesModalOpen"
+      :selected-types="selectedGraphTypes"
+      @close="isTypesModalOpen = false"
+      @update-types="handleUpdateTypes"
+    />
+
+    <WorldMediaModal
+      :is-open="isMediaModalOpen"
+      @close="isMediaModalOpen = false"
+    />
+
+    <WorldThemeModal
+      :is-open="isThemeModalOpen"
+      :current-theme="currentTheme"
+      @close="isThemeModalOpen = false"
+      @select-theme="handleSelectTheme"
+    />
   </div>
 </template>
 
 <style scoped>
 .user-world-layout {
   min-height: 100vh;
-  /* Fondo simulado desenfocado */
-  background: linear-gradient(rgba(15, 17, 21, 0.85), rgba(15, 17, 21, 0.95)), 
+  background-color: var(--color-bg-base);
+  background: linear-gradient(var(--color-bg-overlay), var(--color-bg-base)), 
               url('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop');
   background-size: cover;
   background-position: center;
@@ -79,7 +132,7 @@ const managementOptions = [
   align-items: center;
   padding: var(--spacing-md) var(--spacing-xl);
   backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .logo {
@@ -105,8 +158,8 @@ const managementOptions = [
 }
 
 .nav-pill button.active {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: var(--color-text-main);
+  background-color: var(--color-primary);
+  color: #ffffff; /* always white on primary */
 }
 
 .user-profile {
@@ -174,7 +227,7 @@ const managementOptions = [
 }
 
 .recent-card {
-  background-color: rgba(24, 26, 32, 0.6);
+  background-color: var(--color-bg-surface);
   backdrop-filter: blur(8px);
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-lg);
@@ -188,7 +241,7 @@ const managementOptions = [
 }
 
 .recent-card:hover {
-  background-color: rgba(24, 26, 32, 0.9);
+  background-color: var(--color-bg-surface-hover);
   border-color: var(--color-primary);
   transform: translateY(-2px);
 }
@@ -226,7 +279,7 @@ const managementOptions = [
 }
 
 .manage-btn {
-  background-color: rgba(24, 26, 32, 0.6);
+  background-color: var(--color-bg-surface);
   backdrop-filter: blur(8px);
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-lg);
@@ -240,8 +293,8 @@ const managementOptions = [
 }
 
 .manage-btn:hover {
-  background-color: rgba(24, 26, 32, 0.9);
-  border-color: var(--color-text-muted);
+  background-color: var(--color-bg-surface-hover);
+  border-color: var(--color-primary);
 }
 
 .manage-icon {

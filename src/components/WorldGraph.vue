@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { VueFlow, useVueFlow } from '@vue-flow/core';
 import { Search, ZoomIn, ZoomOut, Expand } from 'lucide-vue-next';
 import CardNode from './CardNode.vue';
 
+const props = defineProps<{
+  selectedTypes?: string[];
+}>();
+
 // Elementos iniciales de prueba
 const initialNodes = [
-  { id: '1', type: 'card', position: { x: 400, y: 300 }, data: { label: 'Cascadas del Purgatorio' } },
-  { id: '2', type: 'card', position: { x: 200, y: 150 }, data: { label: 'El Puente Viejo' } },
-  { id: '3', type: 'card', position: { x: 600, y: 150 }, data: { label: 'Las Orillas Blancas' } },
-  { id: '4', type: 'card', position: { x: 250, y: 450 }, data: { label: 'Mapa del Peregrino' } },
-  { id: '5', type: 'card', position: { x: 550, y: 450 }, data: { label: 'Taberna El Descanso' } },
+  { id: '1', type: 'card', position: { x: 400, y: 300 }, data: { label: 'Cascadas del Purgatorio', cardType: 'Ubicación' } },
+  { id: '2', type: 'card', position: { x: 200, y: 150 }, data: { label: 'El Puente Viejo', cardType: 'Infraestructura' } },
+  { id: '3', type: 'card', position: { x: 600, y: 150 }, data: { label: 'Las Orillas Blancas', cardType: 'Ubicación' } },
+  { id: '4', type: 'card', position: { x: 250, y: 450 }, data: { label: 'Mapa del Peregrino', cardType: 'Objeto Mágico' } },
+  { id: '5', type: 'card', position: { x: 550, y: 450 }, data: { label: 'Taberna El Descanso', cardType: 'Infraestructura' } },
 ];
 
 const initialEdges = [
@@ -23,6 +27,21 @@ const initialEdges = [
 const nodes = ref(initialNodes);
 const edges = ref(initialEdges);
 const searchQuery = ref('');
+
+const filteredNodes = computed(() => {
+  if (!props.selectedTypes || props.selectedTypes.length === 0) {
+    return nodes.value;
+  }
+  return nodes.value.filter(n => props.selectedTypes!.includes(n.data.cardType));
+});
+
+const filteredEdges = computed(() => {
+  if (!props.selectedTypes || props.selectedTypes.length === 0) {
+    return edges.value;
+  }
+  const visibleNodeIds = new Set(filteredNodes.value.map(n => n.id));
+  return edges.value.filter(e => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target));
+});
 
 const { setViewport, fitView, zoomIn, zoomOut, getNodes } = useVueFlow();
 
@@ -73,8 +92,8 @@ onMounted(() => {
     
     <div class="vue-flow-wrapper">
       <VueFlow
-        :nodes="nodes"
-        :edges="edges"
+        :nodes="filteredNodes"
+        :edges="filteredEdges"
         :node-types="customNodeTypes"
         :default-viewport="{ zoom: 1 }"
         :min-zoom="0.2"
@@ -148,7 +167,7 @@ onMounted(() => {
 
 .vue-flow-wrapper {
   flex-grow: 1;
-  background: radial-gradient(circle at center, #2a2d36 0%, var(--color-bg-base) 100%);
+  background: radial-gradient(circle at center, var(--color-bg-surface) 0%, var(--color-bg-base) 100%);
   border-radius: var(--border-radius-lg);
   border: 1px solid var(--color-border);
   overflow: hidden;

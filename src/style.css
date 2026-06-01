@@ -6,12 +6,16 @@
 :root {
   /* Color Palette - Premium Dark Theme */
   --color-bg-base: #0f1115;
+  --color-bg-base-rgb: 15, 17, 21;
   --color-bg-surface: #181a20;
   --color-bg-surface-hover: #22252d;
   
-  --color-primary: #8a2be2; /* Deep purple for magic/grimoire feel */
+  --color-bg-overlay: rgba(15, 17, 21, 0.85); /* For modal/hero overlays */
+  
+  --color-primary: #8a2be2; 
+  --color-primary-rgb: 138, 43, 226;
   --color-primary-hover: #9d4edd;
-  --color-secondary: #00b4d8; /* Cyan for contrast */
+  --color-secondary: #00b4d8; 
   
   --color-text-main: #f8f9fa;
   --color-text-muted: #adb5bd;
@@ -46,12 +50,97 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.1);
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.15);
   --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.2);
-  --shadow-glow: 0 0 15px rgba(138, 43, 226, 0.3);
+  --shadow-glow: 0 0 15px rgba(var(--color-primary-rgb), 0.3);
 
   /* Transitions */
   --transition-fast: 150ms ease;
   --transition-normal: 250ms ease;
   --transition-slow: 400ms ease;
+}
+
+/* Theme: Claro (Clean Light) */
+[data-theme="claro"] {
+  --color-bg-base: #f8f9fa;
+  --color-bg-base-rgb: 248, 249, 250;
+  --color-bg-surface: #ffffff;
+  --color-bg-surface-hover: #f1f3f5;
+  --color-bg-overlay: rgba(248, 249, 250, 0.9);
+  --color-primary: #5c7cfa;
+  --color-primary-rgb: 92, 124, 250;
+  --color-primary-hover: #4c6ef5;
+  --color-secondary: #20c997;
+  --color-text-main: #212529;
+  --color-text-muted: #495057;
+  --color-border: #dee2e6;
+  --color-border-hover: #ced4da;
+}
+
+/* Theme: Morado (Pastel Purple) */
+[data-theme="morado"] {
+  --color-bg-base: #f3e8ff;
+  --color-bg-base-rgb: 243, 232, 255;
+  --color-bg-surface: #faf5ff;
+  --color-bg-surface-hover: #e9d5ff;
+  --color-bg-overlay: rgba(243, 232, 255, 0.9);
+  --color-primary: #9333ea;
+  --color-primary-rgb: 147, 51, 234;
+  --color-primary-hover: #7e22ce;
+  --color-secondary: #db2777;
+  --color-text-main: #3b0764;
+  --color-text-muted: #581c87;
+  --color-border: #d8b4fe;
+  --color-border-hover: #c084fc;
+}
+
+/* Theme: Verde (Pastel Green) */
+[data-theme="verde"] {
+  --color-bg-base: #dcfce7;
+  --color-bg-base-rgb: 220, 252, 231;
+  --color-bg-surface: #f0fdf4;
+  --color-bg-surface-hover: #bbf7d0;
+  --color-bg-overlay: rgba(220, 252, 231, 0.9);
+  --color-primary: #16a34a;
+  --color-primary-rgb: 22, 163, 74;
+  --color-primary-hover: #15803d;
+  --color-secondary: #0284c7;
+  --color-text-main: #052e16;
+  --color-text-muted: #14532d;
+  --color-border: #86efac;
+  --color-border-hover: #4ade80;
+}
+
+/* Theme: Azul (Pastel Blue) */
+[data-theme="azul"] {
+  --color-bg-base: #dbeafe;
+  --color-bg-base-rgb: 219, 234, 254;
+  --color-bg-surface: #eff6ff;
+  --color-bg-surface-hover: #bfdbfe;
+  --color-bg-overlay: rgba(219, 234, 254, 0.9);
+  --color-primary: #2563eb;
+  --color-primary-rgb: 37, 99, 235;
+  --color-primary-hover: #1d4ed8;
+  --color-secondary: #7c3aed;
+  --color-text-main: #1e3a8a;
+  --color-text-muted: #1e40af;
+  --color-border: #93c5fd;
+  --color-border-hover: #60a5fa;
+}
+
+/* Theme: Rosa (Pastel Pink) */
+[data-theme="rosa"] {
+  --color-bg-base: #fce7f3;
+  --color-bg-base-rgb: 252, 231, 243;
+  --color-bg-surface: #fdf2f8;
+  --color-bg-surface-hover: #fbcfe8;
+  --color-bg-overlay: rgba(252, 231, 243, 0.9);
+  --color-primary: #db2777;
+  --color-primary-rgb: 219, 39, 119;
+  --color-primary-hover: #be185d;
+  --color-secondary: #d97706;
+  --color-text-main: #831843;
+  --color-text-muted: #9d174d;
+  --color-border: #f9a8d4;
+  --color-border-hover: #f472b6;
 }
 
 /* Base Reset */

@@ -1,0 +1,3 @@
+Dar la posibilidad al usuario de crear sus propios componentes/tarjetas y abrir una "tienda
+de mods" para esos componentes custom que la gente pueda descargar y comentar en ellos.
+ 
