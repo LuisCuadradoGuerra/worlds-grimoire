@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { X, CircleDollarSign, Asterisk } from 'lucide-vue-next';
+import { useWorldStore } from '../stores/worldStore';
+
+const store = useWorldStore();
 
 const props = defineProps<{
   isOpen: boolean;
@@ -11,7 +14,6 @@ const emit = defineEmits(['close', 'delete']);
 const activeTab = ref('general');
 const worldName = ref('Irerat');
 const worldDescription = ref('');
-const entityDetection = ref(true);
 
 /**
  * Gestiona el estado del flujo de eliminación del mundo.
@@ -115,7 +117,7 @@ const handleClose = () => {
             <p>Detectar automáticamente y sugerir personajes, lugares y otras entidades en tu texto</p>
           </div>
           <label class="switch">
-            <input type="checkbox" v-model="entityDetection">
+            <input type="checkbox" v-model="store.settings.autoSuggestLinks">
             <span class="slider round"></span>
           </label>
         </div>

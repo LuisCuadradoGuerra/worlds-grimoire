@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { Clock, Briefcase, Settings, Image, Layout, Tag } from 'lucide-vue-next';
+import { Settings, Image, Layout, Tag } from 'lucide-vue-next';
 import WorldGraph from '../components/WorldGraph.vue';
 import GlobalHeader from '../components/GlobalHeader.vue';
 import WorldSettingsModal from '../components/WorldSettingsModal.vue';
 import WorldTypesModal from '../components/WorldTypesModal.vue';
 import WorldMediaModal from '../components/WorldMediaModal.vue';
 import WorldThemeModal from '../components/WorldThemeModal.vue';
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
+import { useWorldStore } from '../stores/worldStore';
+import { useRouter } from 'vue-router';
 
-const recentCards = [
-  { id: 1, title: 'Cascadas del Purgatorio', type: 'Ubicación' },
-  { id: 2, title: 'El Puente Viejo', type: 'Infraestructura' },
-  { id: 3, title: 'Mapa del Peregrino', type: 'Objeto Mágico' },
-];
+const store = useWorldStore();
+const router = useRouter();
+
+const recentCards = computed(() => {
+  return store.cards.slice(-3).reverse();
+});
+
+const openInEditor = (id: string) => {
+  store.openCardInEditor(id);
+  router.push('/editor');
+};
 
 const managementOptions = [
   { id: 'tipos', label: 'Tipos', icon: Tag },
@@ -59,7 +67,7 @@ const handleSelectTheme = (themeId: string) => {
           <div class="recent-workspaces">
             <h2>Tarjetas recientes</h2>
             <div class="cards-grid">
-              <div v-for="card in recentCards" :key="card.id" class="recent-card">
+              <div v-for="card in recentCards" :key="card.id" class="recent-card" @click="openInEditor(card.id)">
                 <div class="card-icon"></div>
                 <div class="card-info">
                   <span class="card-title">{{ card.title }}</span>

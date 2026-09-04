@@ -1,53 +1,58 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import { VueFlow, useVueFlow } from '@vue-flow/core';
 import { Search, ZoomIn, ZoomOut, Expand } from 'lucide-vue-next';
 import CardNode from './CardNode.vue';
+import { useWorldStore } from '../stores/worldStore';
+import { ref } from 'vue';
 
 const props = defineProps<{
   selectedTypes?: string[];
 }>();
 
-// Elementos iniciales de prueba
-const initialNodes = [
-  { id: '1', type: 'card', position: { x: 400, y: 300 }, data: { label: 'Cascadas del Purgatorio', cardType: 'Ubicación' } },
-  { id: '2', type: 'card', position: { x: 200, y: 150 }, data: { label: 'El Puente Viejo', cardType: 'Infraestructura' } },
-  { id: '3', type: 'card', position: { x: 600, y: 150 }, data: { label: 'Las Orillas Blancas', cardType: 'Ubicación' } },
-  { id: '4', type: 'card', position: { x: 250, y: 450 }, data: { label: 'Mapa del Peregrino', cardType: 'Objeto Mágico' } },
-  { id: '5', type: 'card', position: { x: 550, y: 450 }, data: { label: 'Taberna El Descanso', cardType: 'Infraestructura' } },
-];
+const store = useWorldStore();
 
-const initialEdges = [
-  { id: 'e1-2', source: '1', target: '2', animated: true, style: { stroke: 'var(--color-primary)' } },
-  { id: 'e1-3', source: '1', target: '3', animated: true, style: { stroke: 'var(--color-primary)' } },
-  { id: 'e1-4', source: '1', target: '4', animated: true, style: { stroke: 'var(--color-primary)' } },
-  { id: 'e1-5', source: '1', target: '5', animated: true, style: { stroke: 'var(--color-primary)' } },
-];
+// Mapeo de Store Cards a VueFlow Nodes
+const graphNodes = computed(() => {
+  return store.cards.map(card => ({
+    id: card.id,
+    type: 'card',
+    position: card.position || { x: Math.random() * 500, y: Math.random() * 500 },
+    data: { 
+      label: card.title, 
+      cardType: card.type,
+      icon: '' // Optional icon if wanted later
+    }
+  }));
+});
 
-const nodes = ref(initialNodes);
-const edges = ref(initialEdges);
 const searchQuery = ref('');
 
+// Filtrado de Nodos basado en la selección
 const filteredNodes = computed(() => {
   if (!props.selectedTypes || props.selectedTypes.length === 0) {
-    return nodes.value;
+    return graphNodes.value;
   }
-  return nodes.value.filter(n => props.selectedTypes!.includes(n.data.cardType));
+  return graphNodes.value.filter(n => props.selectedTypes!.includes(n.data.cardType));
 });
 
+// Filtrado de Aristas para que solo conecten nodos visibles
 const filteredEdges = computed(() => {
-  if (!props.selectedTypes || props.selectedTypes.length === 0) {
-    return edges.value;
-  }
   const visibleNodeIds = new Set(filteredNodes.value.map(n => n.id));
-  return edges.value.filter(e => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target));
+  return store.graphEdges.filter(e => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target));
 });
 
-const { setViewport, fitView, zoomIn, zoomOut, getNodes } = useVueFlow();
+const { setViewport, fitView, zoomIn, zoomOut, getNodes, onNodeDragStop } = useVueFlow();
 
 const customNodeTypes = {
   card: CardNode,
 };
+
+// Al soltar un nodo después de arrastrar, guardamos su nueva posición en el store
+onNodeDragStop((event) => {
+  const { node } = event;
+  store.updateCard(node.id, { position: { x: node.position.x, y: node.position.y } });
+});
 
 const handleSearch = () => {
   if (!searchQuery.value) return;
@@ -63,12 +68,19 @@ const handleSearch = () => {
 const handleNodeClick = (event: any) => {
   const node = event.node;
   setViewport({ x: -node.position.x + 400, y: -node.position.y + 300, zoom: 1.5 }, { duration: 800 });
+  // Opcional: abrir en el editor automáticamente al hacer click en el grafo
+  store.openCardInEditor(node.id);
 };
 
 onMounted(() => {
   setTimeout(() => {
     fitView({ duration: 800 });
   }, 100);
+});
+
+// Si cambian los nodos de repente (ej: borrando), re-encajar la vista
+watch(() => store.cards.length, () => {
+  setTimeout(() => fitView({ duration: 800 }), 300);
 });
 </script>
 

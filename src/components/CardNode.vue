@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import type { NodeProps } from '@vue-flow/core';
 
-const props = defineProps({
-  data: {
-    type: Object,
-    required: true,
-  },
-});
+const props = defineProps<NodeProps>();
 </script>
 
 <template>
