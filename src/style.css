@@ -52,6 +52,32 @@
   --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.2);
   --shadow-glow: 0 0 15px rgba(var(--color-primary-rgb), 0.3);
 
+  /* Semantic Colors */
+  --color-success: #28a745;
+  --color-danger: #dc3545;
+  --color-dropzone-bg: rgba(var(--color-primary-rgb), 0.15);
+  --color-dropzone-border: var(--color-primary);
+  --color-dropzone-indicator: var(--color-primary);
+
+  /* Card Properties & Blocks Styles */
+  --color-tag-bg: rgba(255, 255, 255, 0.06);
+  --color-tag-border: rgba(255, 255, 255, 0.12);
+  --color-tag-hover: rgba(255, 255, 255, 0.12);
+  --color-block-bg: rgba(255, 255, 255, 0.02);
+  --color-block-border: var(--color-border);
+  --color-popover-bg: #16181d;
+  --color-popover-border: #2c2f36;
+
+  /* Parchment Character Sheet Colors (D&D 5e) */
+  --color-parchment-bg: #f7ede0;
+  --color-parchment-box: #f0e1d0;
+  --color-parchment-border: #d4c0a5;
+  --color-parchment-accent: #7a1515;
+  --color-parchment-accent-subtle: rgba(122, 21, 21, 0.1);
+  --color-parchment-text: #2c1a11;
+  --color-parchment-muted: #5e4738;
+  --color-hp-bar: #238636;
+
   /* Transitions */
   --transition-fast: 150ms ease;
   --transition-normal: 250ms ease;

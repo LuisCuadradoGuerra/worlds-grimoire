@@ -1,23 +1,29 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
-import { useWorldStore, type CardType, type WorldCard } from '../stores/worldStore';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { useWorldStore } from '../stores/worldStore';
 import GlobalHeader from '../components/GlobalHeader.vue';
-import RichTextRenderer from '../components/RichTextRenderer.vue';
+import CardHeaderHero from '../components/card/CardHeaderHero.vue';
+import CardPropertiesSection from '../components/card/CardPropertiesSection.vue';
+import CardBlocksSection from '../components/card/CardBlocksSection.vue';
 import { 
   Search, User, MapPin, Shield, Plus, 
-  Trash2, Edit3, Check, BookOpen, Star, Flag, GripHorizontal
+  Trash2, BookOpen, Star, Flag, GripHorizontal,
+  LayoutGrid, Columns, Rows, ArrowLeftRight, X
 } from 'lucide-vue-next';
 
 const store = useWorldStore();
 const searchQuery = ref('');
 
-// Para saber qué cartas están en modo edición
-const editingCards = ref<Set<string>>(new Set());
-
-// Añadir automáticamente las cartas al modo edición cuando se abren
-watch(() => store.activeCardsIds, (newIds) => {
-  newIds.forEach(id => editingCards.value.add(id));
-}, { immediate: true });
+// Navega a una tarjeta o la abre en el editor al pulsar sobre un wikilink
+const navigateToCardByTitle = (title: string) => {
+  const targetCard = store.cards.find(c => 
+    c.title.toLowerCase() === title.toLowerCase() ||
+    (c.aliases && c.aliases.some(a => a.toLowerCase() === title.toLowerCase()))
+  );
+  if (targetCard) {
+    store.openCardInEditor(targetCard.id);
+  }
+};
 
 const getIconForType = (type: string) => {
   switch (type) {
@@ -44,220 +50,105 @@ const handleCreateNew = () => {
   store.openCardInEditor(newCard.id);
 };
 
-const toggleEdit = (id: string) => {
-  if (editingCards.value.has(id)) {
-    editingCards.value.delete(id);
+// Alterna la apertura y cierre de cartas desde el panel lateral
+const toggleCardOpen = (id: string) => {
+  if (store.activeCardsIds.includes(id)) {
+    store.closeCardInEditor(id);
   } else {
-    editingCards.value.add(id);
+    store.openCardInEditor(id);
   }
 };
 
 const handleDelete = (id: string) => {
   if (confirm('¿Estás seguro de que quieres eliminar esta carta? Se eliminará de todas partes.')) {
     store.deleteCard(id);
-    editingCards.value.delete(id);
   }
 };
 
-const changeCardType = (card: WorldCard, newType: CardType) => {
-  // Cuando cambiamos el tipo, recreamos la carta manteniendo el título, ID y contenido básico
-  const newCard = store.createEmptyCard(newType);
-  newCard.id = card.id;
-  newCard.title = card.title;
-  newCard.content = card.content;
-  newCard.position = card.position;
-  store.updateCard(card.id, newCard);
-};
+// --- ESTADO Y FUNCIONES DE DRAG & DROP Y DISTRIBUCIÓN ---
+const draggedCardId = ref<string | null>(null);
+const activeDropTarget = ref<{ cardId: string; position: 'top' | 'bottom' | 'left' | 'right' | 'swap' | 'new-column' } | null>(null);
 
-// --- LÓGICA DE AUTOCOMPLETADO (SMART SUGGESTIONS) ---
-const autocompleteState = ref({
-  cardId: '',
-  cursorPos: 0,
-  top: 0,
-  left: 0,
-  suggestions: [] as Array<{ card: WorldCard, matchLength: number, matchText: string }>
-});
-
-const getCaretCoordinates = (element: HTMLTextAreaElement, position: number) => {
-  const div = document.createElement('div');
-  const style = div.style;
-  const computed = window.getComputedStyle(element);
-
-  style.whiteSpace = 'pre-wrap';
-  style.wordWrap = 'break-word';
-  style.position = 'absolute';
-  style.visibility = 'hidden';
-  
-  const properties = [
-    'direction', 'boxSizing', 'width', 'height', 'overflowX', 'overflowY',
-    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
-    'borderStyle', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-    'fontStyle', 'fontVariant', 'fontWeight', 'fontStretch', 'fontSize',
-    'fontSizeAdjust', 'lineHeight', 'fontFamily', 'textAlign', 'textTransform',
-    'textIndent', 'textDecoration', 'letterSpacing', 'wordSpacing', 'tabSize', 'MozTabSize'
-  ];
-  
-  properties.forEach(prop => {
-    (style as any)[prop] = (computed as any)[prop];
-  });
-
-  div.textContent = element.value.substring(0, position);
-  
-  const span = document.createElement('span');
-  span.textContent = element.value.substring(position) || '.';
-  div.appendChild(span);
-  
-  document.body.appendChild(div);
-  
-  const coordinates = {
-    top: span.offsetTop + parseInt(computed.borderTopWidth || '0'),
-    left: span.offsetLeft + parseInt(computed.borderLeftWidth || '0'),
-    height: parseInt(computed.lineHeight || '20')
-  };
-  
-  document.body.removeChild(div);
-  return coordinates;
-};
-
-const handleInput = (card: WorldCard, e: Event) => {
-  autocompleteState.value.suggestions = [];
-  
-  const textarea = e.target as HTMLTextAreaElement;
-  const cursorPos = textarea.selectionStart;
-  const textBefore = card.content.slice(0, cursorPos);
-  const recentText = textBefore.toLowerCase();
-  
-  // 1. Check for exact full match to auto-replace (SIEMPRE ACTIVO)
-  let exactMatch = null;
-  for (const storeCard of store.cards) {
-    if (storeCard.id === card.id) continue;
-    
-    const titleLower = storeCard.title.toLowerCase();
-    if (recentText.endsWith(titleLower)) {
-      const unclosedBrackets = recentText.lastIndexOf('[[');
-      const closedBrackets = recentText.lastIndexOf(']]');
-      if (unclosedBrackets > closedBrackets && unclosedBrackets >= recentText.length - titleLower.length - 2) {
-        continue;
-      }
-      exactMatch = { card: storeCard, matchLength: titleLower.length };
-      break;
-    }
-  }
-  
-  if (exactMatch) {
-    const textAfter = card.content.slice(cursorPos);
-    const matchLen = exactMatch.matchLength;
-    const targetTitle = exactMatch.card.title;
-    
-    const newTextBefore = textBefore.slice(0, -matchLen) + `[[${targetTitle}]]`;
-    card.content = newTextBefore + textAfter;
-    
-    setTimeout(() => {
-      textarea.selectionStart = newTextBefore.length;
-      textarea.selectionEnd = newTextBefore.length;
-    }, 0);
+const startDrag = (e: DragEvent, id: string) => {
+  // Evitar iniciar arrastre si se hace clic sobre controles interactivos del formulario
+  const target = e.target as HTMLElement;
+  if (target && (target.closest('input') || target.closest('select') || target.closest('button') || target.closest('textarea') || target.closest('a'))) {
+    e.preventDefault();
     return;
   }
   
-  // Si la opción está desactivada, salimos sin buscar sugerencias parciales
-  if (!store.settings.autoSuggestLinks) return;
-  
-  // 2. Check for partial matches (dropdown suggestions)
-  const suggestions: Array<{ card: WorldCard, matchLength: number, matchText: string }> = [];
-  
-  for (const storeCard of store.cards) {
-    if (storeCard.id === card.id) continue;
-    if (storeCard.title.length < 3) continue;
-    
-    const titleLower = storeCard.title.toLowerCase();
-    
-    for (let i = titleLower.length - 1; i >= 3; i--) {
-      const prefix = titleLower.substring(0, i);
-      if (recentText.endsWith(prefix)) {
-        const unclosedBrackets = recentText.lastIndexOf('[[');
-        const closedBrackets = recentText.lastIndexOf(']]');
-        if (unclosedBrackets > closedBrackets && unclosedBrackets >= recentText.length - prefix.length - 2) {
-          break; 
-        }
-        suggestions.push({
-          card: storeCard,
-          matchLength: i,
-          matchText: recentText.slice(-i)
-        });
-        break; // max match length for this card
-      }
-    }
-  }
-  
-  if (suggestions.length > 0) {
-    suggestions.sort((a, b) => b.matchLength - a.matchLength);
-    
-    // Obtener las coordenadas del cursor relativas al textarea
-    const coords = getCaretCoordinates(textarea, cursorPos);
-    
-    autocompleteState.value = {
-      cardId: card.id,
-      cursorPos,
-      top: coords.top + coords.height - textarea.scrollTop + 4, // 4px de margen abajo del texto
-      left: coords.left - textarea.scrollLeft,
-      suggestions: suggestions.slice(0, 5) // max 5 suggestions
-    };
-  } else {
-    autocompleteState.value.cardId = '';
-  }
-};
-
-const acceptSuggestion = (suggestion: { card: WorldCard, matchLength: number }) => {
-  const card = store.getCardById(autocompleteState.value.cardId);
-  if (!card) return;
-  
-  const textBefore = card.content.slice(0, autocompleteState.value.cursorPos);
-  const textAfter = card.content.slice(autocompleteState.value.cursorPos);
-  
-  const matchLen = suggestion.matchLength;
-  const targetTitle = suggestion.card.title;
-  
-  const newTextBefore = textBefore.slice(0, -matchLen) + `[[${targetTitle}]]`;
-  card.content = newTextBefore + textAfter;
-  
-  autocompleteState.value.suggestions = [];
-  autocompleteState.value.cardId = '';
-  
-  const textarea = document.getElementById(`textarea-${card.id}`) as HTMLTextAreaElement;
-  if (textarea) {
-    setTimeout(() => {
-      textarea.focus();
-      textarea.selectionStart = newTextBefore.length;
-      textarea.selectionEnd = newTextBefore.length;
-    }, 0);
-  }
-};
-
-const handleKeyDown = (card: WorldCard, e: KeyboardEvent) => {
-  if (e.key === 'Tab' && autocompleteState.value.cardId === card.id && autocompleteState.value.suggestions.length > 0) {
-    e.preventDefault();
-    acceptSuggestion(autocompleteState.value.suggestions[0]);
-  } else if (e.key === 'Escape') {
-    autocompleteState.value.suggestions = [];
-    autocompleteState.value.cardId = '';
-  }
-};
-
-// --- LÓGICA DE DRAG & DROP LAYOUT ---
-const startDrag = (e: DragEvent, id: string) => {
   if (e.dataTransfer) {
     e.dataTransfer.dropEffect = 'move';
     e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', id);
     e.dataTransfer.setData('cardId', id);
+  }
+  
+  // Usamos setTimeout para permitir que Chromium inicialice la sesión de arrastre nativa antes de activar el estado reactivo
+  setTimeout(() => {
+    draggedCardId.value = id;
+  }, 0);
+};
+
+const endDrag = () => {
+  draggedCardId.value = null;
+  activeDropTarget.value = null;
+};
+
+const onDragEnter = (cardId: string, position: 'top' | 'bottom' | 'left' | 'right' | 'swap' | 'new-column') => {
+  if (!draggedCardId.value || (position !== 'new-column' && draggedCardId.value === cardId)) return;
+  activeDropTarget.value = { cardId, position };
+};
+
+const onDragOver = (e: DragEvent, cardId: string, position: 'top' | 'bottom' | 'left' | 'right' | 'swap' | 'new-column') => {
+  if (!draggedCardId.value || (position !== 'new-column' && draggedCardId.value === cardId)) return;
+  e.preventDefault();
+  if (e.dataTransfer) {
+    e.dataTransfer.dropEffect = 'move';
+  }
+  if (activeDropTarget.value?.cardId !== cardId || activeDropTarget.value?.position !== position) {
+    activeDropTarget.value = { cardId, position };
   }
 };
 
-const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'left' | 'right') => {
-  const draggedId = e.dataTransfer?.getData('cardId');
-  if (draggedId && draggedId !== targetId) {
-    store.moveCard(draggedId, targetId, position);
+const onDragLeave = (e: DragEvent, cardId: string, position: 'top' | 'bottom' | 'left' | 'right' | 'swap' | 'new-column') => {
+  const currentTarget = e.currentTarget as HTMLElement;
+  const relatedTarget = e.relatedTarget as HTMLElement;
+  if (currentTarget && relatedTarget && currentTarget.contains(relatedTarget)) {
+    return;
+  }
+  if (activeDropTarget.value?.cardId === cardId && activeDropTarget.value?.position === position) {
+    activeDropTarget.value = null;
   }
 };
+
+const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'left' | 'right' | 'swap') => {
+  e.preventDefault();
+  e.stopPropagation();
+  const sourceId = draggedCardId.value || e.dataTransfer?.getData('cardId') || e.dataTransfer?.getData('text/plain');
+  if (sourceId && sourceId !== targetId) {
+    store.moveCard(sourceId, targetId, position);
+  }
+  endDrag();
+};
+
+const onDropNewColumn = (e: DragEvent) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const sourceId = draggedCardId.value || e.dataTransfer?.getData('cardId') || e.dataTransfer?.getData('text/plain');
+  if (sourceId) {
+    store.moveCardToNewColumn(sourceId);
+  }
+  endDrag();
+};
+
+onMounted(() => {
+  window.addEventListener('dragend', endDrag);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('dragend', endDrag);
+});
 </script>
 
 <template>
@@ -280,10 +171,19 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
             :key="doc.id" 
             class="document-item"
             :class="{ active: store.activeCardsIds.includes(doc.id) }"
-            @click="store.openCardInEditor(doc.id)"
+            @click="toggleCardOpen(doc.id)"
+            :title="store.activeCardsIds.includes(doc.id) ? 'Clic para cerrar documento' : 'Clic para abrir documento'"
           >
             <component :is="getIconForType(doc.type)" :size="16" class="doc-icon" />
             <span class="doc-title">{{ doc.title }}</span>
+            <button 
+              v-if="store.activeCardsIds.includes(doc.id)" 
+              class="doc-close-btn"
+              @click.stop="store.closeCardInEditor(doc.id)"
+              title="Cerrar documento"
+            >
+              <X :size="14" />
+            </button>
           </div>
           
           <div v-if="filteredDocuments.length === 0" class="no-results">
@@ -298,226 +198,188 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
       </aside>
 
       <!-- ÁREA PRINCIPAL (TARJETAS) -->
-      <main class="cards-area">
-        <div v-if="store.activeCardsIds.length === 0" class="empty-state">
-          <h2>No hay documentos abiertos</h2>
-          <p>Selecciona uno en el menú lateral o crea uno nuevo.</p>
+      <main class="cards-workspace" :class="{ 'is-dragging-active': draggedCardId !== null }">
+        <!-- BARRA DE CONTROL DE DISTRIBUCIÓN -->
+        <div v-if="store.activeCardsIds.length > 0" class="editor-toolbar">
+          <div class="toolbar-info">
+            <span class="active-count">{{ store.activeCardsIds.length }} / 4 documentos</span>
+          </div>
+          <div class="toolbar-actions">
+            <button 
+              class="layout-btn" 
+              @click="store.arrangeLayout('grid')" 
+              title="Organizar en cuadrícula 2x2"
+            >
+              <LayoutGrid :size="15" />
+              <span>Cuadrícula</span>
+            </button>
+            <button 
+              class="layout-btn" 
+              @click="store.arrangeLayout('columns')" 
+              title="Organizar en columnas independientes"
+            >
+              <Columns :size="15" />
+              <span>Columnas</span>
+            </button>
+            <button 
+              class="layout-btn" 
+              @click="store.arrangeLayout('rows')" 
+              title="Organizar en una única columna"
+            >
+              <Rows :size="15" />
+              <span>Filas</span>
+            </button>
+          </div>
         </div>
 
-        <div v-for="(col, colIndex) in store.editorLayout" :key="`col-${colIndex}`" class="editor-column">
-          <template v-for="cardId in col" :key="cardId">
-            <div v-if="store.getCardById(cardId)" class="editor-card-container">
-              <div class="editor-card">
-                
-                <!-- DROPZONES -->
-                <div class="dropzone drop-top" @dragover.prevent @drop="onDrop($event, cardId, 'top')"></div>
-                <div class="dropzone drop-bottom" @dragover.prevent @drop="onDrop($event, cardId, 'bottom')"></div>
-                <div class="dropzone drop-left" @dragover.prevent @drop="onDrop($event, cardId, 'left')"></div>
-                <div class="dropzone drop-right" @dragover.prevent @drop="onDrop($event, cardId, 'right')"></div>
+        <div class="cards-area">
+          <div v-if="store.activeCardsIds.length === 0" class="empty-state">
+            <h2>No hay documentos abiertos</h2>
+            <p>Selecciona uno en el menú lateral o crea uno nuevo.</p>
+          </div>
 
-                <!-- CABECERA DE LA CARTA (Drag Handle) -->
-                <header class="card-header" draggable="true" @dragstart="startDrag($event, cardId)">
-                  <div class="drag-handle"><GripHorizontal :size="16" /></div>
-                  <div class="card-title-group">
-                    <div v-if="editingCards.has(cardId)" class="edit-title">
-                      <input v-model="store.getCardById(cardId)!.title" type="text" class="title-input" placeholder="Título de la carta" />
-                      <select 
-                        :value="store.getCardById(cardId)!.type" 
-                        @change="(e) => changeCardType(store.getCardById(cardId)!, (e.target as HTMLSelectElement).value as CardType)" 
-                        class="type-select"
-                      >
-                        <option value="Ubicación">Ubicación</option>
-                        <option value="Personaje">Personaje</option>
-                        <option value="Objeto Mágico">Objeto Mágico</option>
-                        <option value="Facción">Facción</option>
-                        <option value="Infraestructura">Infraestructura</option>
-                        <option value="Lore">Lore</option>
-                      </select>
+          <div 
+            v-for="(col, colIndex) in store.editorLayout" 
+            :key="`col-${colIndex}`" 
+            class="editor-column"
+          >
+            <template v-for="cardId in col" :key="cardId">
+              <div 
+                v-if="store.getCardById(cardId)" 
+                class="editor-card-container"
+                :class="{ 'is-dragging': draggedCardId === cardId, 'is-drag-source': draggedCardId === cardId }"
+              >
+                <div class="editor-card">
+                  
+                  <!-- ZONAS DE SOLTADO: SIEMPRE EN EL DOM (SIN V-IF), CONTROLADAS POR CSS -->
+                  <div class="card-dropzones-overlay">
+                    <div 
+                      class="dropzone drop-top" 
+                      :class="{ active: activeDropTarget?.cardId === cardId && activeDropTarget?.position === 'top' }"
+                      @dragenter.prevent="onDragEnter(cardId, 'top')"
+                      @dragover.prevent="onDragOver($event, cardId, 'top')"
+                      @dragleave="onDragLeave($event, cardId, 'top')"
+                      @drop.prevent="onDrop($event, cardId, 'top')"
+                    >
+                      <div class="dropzone-indicator">Insertar arriba</div>
                     </div>
-                    <div v-else class="view-title">
-                      <h2 class="card-title">{{ store.getCardById(cardId)!.title }}</h2>
-                      <span class="card-type">
-                        <component :is="getIconForType(store.getCardById(cardId)!.type)" :size="14" />
-                        {{ store.getCardById(cardId)!.type }}
-                      </span>
+                    <div 
+                      class="dropzone drop-bottom" 
+                      :class="{ active: activeDropTarget?.cardId === cardId && activeDropTarget?.position === 'bottom' }"
+                      @dragenter.prevent="onDragEnter(cardId, 'bottom')"
+                      @dragover.prevent="onDragOver($event, cardId, 'bottom')"
+                      @dragleave="onDragLeave($event, cardId, 'bottom')"
+                      @drop.prevent="onDrop($event, cardId, 'bottom')"
+                    >
+                      <div class="dropzone-indicator">Insertar abajo</div>
+                    </div>
+                    <div 
+                      class="dropzone drop-left" 
+                      :class="{ active: activeDropTarget?.cardId === cardId && activeDropTarget?.position === 'left' }"
+                      @dragenter.prevent="onDragEnter(cardId, 'left')"
+                      @dragover.prevent="onDragOver($event, cardId, 'left')"
+                      @dragleave="onDragLeave($event, cardId, 'left')"
+                      @drop.prevent="onDrop($event, cardId, 'left')"
+                    >
+                      <div class="dropzone-indicator">Columna izquierda</div>
+                    </div>
+                    <div 
+                      class="dropzone drop-right" 
+                      :class="{ active: activeDropTarget?.cardId === cardId && activeDropTarget?.position === 'right' }"
+                      @dragenter.prevent="onDragEnter(cardId, 'right')"
+                      @dragover.prevent="onDragOver($event, cardId, 'right')"
+                      @dragleave="onDragLeave($event, cardId, 'right')"
+                      @drop.prevent="onDrop($event, cardId, 'right')"
+                    >
+                      <div class="dropzone-indicator">Columna derecha</div>
+                    </div>
+                    <div 
+                      class="dropzone drop-center" 
+                      :class="{ active: activeDropTarget?.cardId === cardId && activeDropTarget?.position === 'swap' }"
+                      @dragenter.prevent="onDragEnter(cardId, 'swap')"
+                      @dragover.prevent="onDragOver($event, cardId, 'swap')"
+                      @dragleave="onDragLeave($event, cardId, 'swap')"
+                      @drop.prevent="onDrop($event, cardId, 'swap')"
+                    >
+                      <div class="dropzone-indicator swap-indicator">
+                        <ArrowLeftRight :size="16" />
+                        <span>Intercambiar</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- CABECERA SUPERIOR DE LA TARJETA (Drag Handle y Controles de Ventana) -->
+                  <header 
+                    class="card-header" 
+                    draggable="true" 
+                    @dragstart="startDrag($event, cardId)"
+                    @dragend="endDrag"
+                  >
+                    <div 
+                      class="drag-handle" 
+                      title="Arrastrar para mover o intercambiar posición"
+                    >
+                      <GripHorizontal :size="16" />
+                      <span class="card-bar-title">{{ store.getCardById(cardId)!.title }}</span>
                     </div>
                     
                     <div class="card-actions">
-                      <button class="action-btn" @click="toggleEdit(cardId)" :title="editingCards.has(cardId) ? 'Guardar' : 'Editar'">
-                        <Check v-if="editingCards.has(cardId)" :size="18" class="text-success" />
-                        <Edit3 v-else :size="18" />
+                      <button class="action-btn" @click="handleDelete(cardId)" title="Borrar elemento">
+                        <Trash2 :size="16" class="text-danger" />
                       </button>
-                      <button class="action-btn" @click="handleDelete(cardId)" title="Borrar">
-                        <Trash2 :size="18" class="text-danger" />
-                      </button>
-                      <button class="close-btn" @click="store.closeCardInEditor(cardId)">×</button>
+                      <button class="close-btn" @click="store.closeCardInEditor(cardId)" title="Cerrar pestaña">×</button>
                     </div>
+                  </header>
+
+                  <!-- CUERPO MODULAR DE LA CARTA (HERO + PROPIEDADES + BLOQUES) -->
+                  <div class="card-body modular-card-body">
+                    <!-- 1. SECCIÓN SUPERIOR HERO -->
+                    <CardHeaderHero
+                      :card="store.getCardById(cardId)!"
+                      @update:title="val => store.updateCard(cardId, { title: val })"
+                      @update:type="val => store.updateCard(cardId, { type: val })"
+                      @update:image="val => store.updateCard(cardId, { image: val })"
+                      @add-alias="val => store.addAlias(cardId, val)"
+                      @remove-alias="val => store.removeAlias(cardId, val)"
+                    />
+
+                    <!-- 2. SECCIÓN DE PROPIEDADES -->
+                    <CardPropertiesSection
+                      :card="store.getCardById(cardId)!"
+                      @add-property="prop => store.addProperty(cardId, prop)"
+                      @update-property="(propId, updated) => store.updateProperty(cardId, propId, updated)"
+                      @delete-property="propId => store.deleteProperty(cardId, propId)"
+                      @navigate-to-card="targetId => store.openCardInEditor(targetId)"
+                    />
+
+                    <!-- 3. SECCIÓN DE ELEMENTOS Y BLOQUES MODULARES -->
+                    <CardBlocksSection
+                      :card="store.getCardById(cardId)!"
+                      @add-block="blk => store.addBlock(cardId, blk)"
+                      @update-block="(blkId, data, title) => store.updateBlock(cardId, blkId, data, title)"
+                      @delete-block="blkId => store.deleteBlock(cardId, blkId)"
+                      @navigate-by-title="title => navigateToCardByTitle(title)"
+                    />
                   </div>
-                </header>
-
-                <!-- CUERPO DE LA CARTA -->
-                <div class="card-body">
-                  
-                  <!-- CONTENIDO PRINCIPAL Y ENLACES (VISTA VS EDICIÓN) -->
-                  <div class="text-section">
-                    <h3 class="section-title">Contenido</h3>
-                    
-                    <div v-if="editingCards.has(cardId)" class="edit-content">
-                      <textarea 
-                        :id="`textarea-${cardId}`"
-                        v-model="store.getCardById(cardId)!.content" 
-                        class="content-textarea" 
-                        placeholder="Escribe la historia o descripción aquí..."
-                        rows="8"
-                        @input="handleInput(store.getCardById(cardId)!, $event)"
-                        @keydown="handleKeyDown(store.getCardById(cardId)!, $event)"
-                      ></textarea>
-                      
-                      <div 
-                        v-if="autocompleteState.cardId === cardId && autocompleteState.suggestions.length > 0" 
-                        class="suggestions-dropdown"
-                        :style="{ top: autocompleteState.top + 'px', left: autocompleteState.left + 'px' }"
-                      >
-                        <div 
-                          v-for="sugg in autocompleteState.suggestions" 
-                          :key="sugg.card.id"
-                          class="suggestion-item"
-                          @click="acceptSuggestion(sugg)"
-                        >
-                          <component :is="getIconForType(sugg.card.type)" :size="14" class="sugg-icon" />
-                          <span class="sugg-title">{{ sugg.card.title }}</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div v-else class="view-content rich-text">
-                      <RichTextRenderer v-if="store.getCardById(cardId)!.content" :content="store.getCardById(cardId)!.content" />
-                      <span v-else class="text-muted">Sin contenido.</span>
-                    </div>
-                  </div>
-
-                  <!-- DATOS ESPECÍFICOS POR TIPO -->
-                  
-                  <!-- 1. PERSONAJE -->
-                  <div v-if="store.getCardById(cardId)!.type === 'Personaje'" class="specific-section">
-                    <h3 class="section-title">Hoja de Personaje</h3>
-                    
-                    <div v-if="editingCards.has(cardId)" class="edit-grid">
-                      <div class="form-group">
-                        <label>Nivel</label>
-                        <input type="number" v-model="(store.getCardById(cardId) as any).level" />
-                      </div>
-                      <div class="form-group">
-                        <label>Edad</label>
-                        <input type="number" v-model="(store.getCardById(cardId) as any).age" />
-                      </div>
-                      <div class="form-group">
-                        <label>Raza</label>
-                        <input type="text" v-model="(store.getCardById(cardId) as any).race" />
-                      </div>
-                      <div class="form-group">
-                        <label>Clase</label>
-                        <input type="text" v-model="(store.getCardById(cardId) as any).characterClass" />
-                      </div>
-                      <div class="form-group">
-                        <label>Subclase</label>
-                        <input type="text" v-model="(store.getCardById(cardId) as any).subclass" />
-                      </div>
-                      <div class="form-group">
-                        <label>Alineamiento</label>
-                        <input type="text" v-model="(store.getCardById(cardId) as any).alignment" />
-                      </div>
-                    </div>
-                    
-                    <div v-else class="sheet-card">
-                      <div class="sheet-stats">
-                        <span class="stat">Nivel: <span class="val">{{ (store.getCardById(cardId) as any).level || '?' }}</span></span>
-                        <span class="stat">Edad: <span class="val">{{ (store.getCardById(cardId) as any).age || '?' }}</span></span>
-                        <span class="stat">Raza: <span class="val">{{ (store.getCardById(cardId) as any).race || 'Desconocida' }}</span></span>
-                        <span class="stat">Clase: <span class="val">{{ (store.getCardById(cardId) as any).characterClass || 'Ninguna' }}</span></span>
-                        <span class="stat">Subclase: <span class="val">{{ (store.getCardById(cardId) as any).subclass || '-' }}</span></span>
-                      </div>
-                      <div class="sheet-stats mt">
-                        <span class="stat">Alineamiento: <span class="val">{{ (store.getCardById(cardId) as any).alignment || 'Neutral' }}</span></span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- 2. OBJETO MÁGICO -->
-                  <div v-if="store.getCardById(cardId)!.type === 'Objeto Mágico'" class="specific-section">
-                    <h3 class="section-title">Propiedades Mágicas</h3>
-                    
-                    <div v-if="editingCards.has(cardId)" class="edit-grid">
-                      <div class="form-group">
-                        <label>Nivel del Objeto</label>
-                        <input type="number" v-model="(store.getCardById(cardId) as any).itemLevel" />
-                      </div>
-                      <div class="form-group">
-                        <label>Peso (kg)</label>
-                        <input type="number" step="0.1" v-model="(store.getCardById(cardId) as any).weight" />
-                      </div>
-                      <div class="form-group">
-                        <label>Valor (Oro)</label>
-                        <input type="number" v-model="(store.getCardById(cardId) as any).goldValue" />
-                      </div>
-                    </div>
-
-                    <div v-else class="table-view">
-                      <table>
-                        <thead>
-                          <tr><th>Nivel</th><th>Peso</th><th>Valor en Oro</th></tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td>{{ (store.getCardById(cardId) as any).itemLevel || 0 }}</td>
-                            <td>{{ (store.getCardById(cardId) as any).weight || 0 }} kg</td>
-                            <td>{{ (store.getCardById(cardId) as any).goldValue || 0 }} po</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  <!-- 3. FACCIÓN -->
-                  <div v-if="store.getCardById(cardId)!.type === 'Facción'" class="specific-section">
-                    <h3 class="section-title">Detalles de Facción</h3>
-                    
-                    <div v-if="editingCards.has(cardId)" class="edit-form-stack">
-                      <div class="form-group">
-                        <label>Líder</label>
-                        <input type="text" v-model="(store.getCardById(cardId) as any).leader" placeholder="¿Quién lidera la facción?" />
-                      </div>
-                      <div class="form-group">
-                        <label>Seguidores</label>
-                        <input type="text" v-model="(store.getCardById(cardId) as any).followers" placeholder="Ej: Ejército de no-muertos, pueblo llano..." />
-                      </div>
-                      <div class="form-group">
-                        <label>Filosofía</label>
-                        <textarea v-model="(store.getCardById(cardId) as any).philosophy" rows="3" placeholder="Dogmas, creencias..."></textarea>
-                      </div>
-                      <div class="form-group">
-                        <label>Historia Reciente</label>
-                        <textarea v-model="(store.getCardById(cardId) as any).history" rows="3"></textarea>
-                      </div>
-                    </div>
-
-                    <div v-else class="faction-view">
-                      <div class="faction-row"><strong>Líder:</strong> {{ (store.getCardById(cardId) as any).leader || 'Desconocido' }}</div>
-                      <div class="faction-row"><strong>Seguidores:</strong> {{ (store.getCardById(cardId) as any).followers || 'Desconocidos' }}</div>
-                      <div class="faction-row">
-                        <strong>Filosofía:</strong>
-                        <p>{{ (store.getCardById(cardId) as any).philosophy || 'Sin filosofía establecida.' }}</p>
-                      </div>
-                      <div class="faction-row">
-                        <strong>Historia Reciente:</strong>
-                        <p>{{ (store.getCardById(cardId) as any).history || 'Sin registros recientes.' }}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                </div>
               </div>
             </div>
           </template>
+          </div>
+
+          <!-- ZONA PARA NUEVA COLUMNA AL ARRASTRAR (CONTROLADA POR CSS) -->
+          <div 
+            class="new-column-dropzone"
+            :class="{ active: activeDropTarget?.position === 'new-column' }"
+            @dragenter.prevent="onDragEnter('', 'new-column')"
+            @dragover.prevent="onDragOver($event, '', 'new-column')"
+            @dragleave="onDragLeave($event, '', 'new-column')"
+            @drop.prevent="onDropNewColumn($event)"
+          >
+            <div class="new-column-content">
+              <Plus :size="24" />
+              <span>Nueva columna</span>
+            </div>
+          </div>
         </div>
       </main>
     </div>
@@ -596,6 +458,7 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   transition: all var(--transition-fast);
+  position: relative;
 }
 
 .document-item:hover {
@@ -607,6 +470,34 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   background-color: rgba(255, 255, 255, 0.05);
   color: var(--color-text-main);
   border-left: 3px solid var(--color-primary);
+}
+
+.doc-title {
+  flex-grow: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-close-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+  padding: 2px 4px;
+  border-radius: var(--border-radius-sm);
+  transition: all var(--transition-fast);
+  opacity: 0.6;
+}
+
+.doc-close-btn:hover {
+  color: var(--color-danger);
+  background-color: var(--color-bg-base);
+  opacity: 1;
+}
+
+.document-item:hover .doc-close-btn {
+  opacity: 1;
 }
 
 .doc-icon {
@@ -638,6 +529,56 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   background-color: var(--color-bg-surface-hover);
 }
 
+/* WORKSPACE Y BARRA DE HERRAMIENTAS */
+.cards-workspace {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.editor-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-xs) var(--spacing-md);
+  background-color: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.toolbar-info {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.layout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--border-radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-base);
+  transition: all var(--transition-fast);
+}
+
+.layout-btn:hover {
+  color: var(--color-text-main);
+  background-color: var(--color-bg-surface-hover);
+  border-color: var(--color-primary);
+}
+
 /* CARDS AREA */
 .cards-area {
   flex-grow: 1;
@@ -653,7 +594,7 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
-  min-width: 0; /* Permite shrink */
+  min-width: 0;
   height: 100%;
 }
 
@@ -663,25 +604,119 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   position: relative;
   display: flex;
   flex-direction: column;
+  transition: opacity var(--transition-fast);
+}
+
+.editor-card-container.is-dragging {
+  opacity: 0.45;
+}
+
+/* ZONAS DE SOLTADO (DROPZONES) ACTIVAS SOLO DURANTE EL ARRASTRE */
+.card-dropzones-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+/* Solo cuando hay un arrastre activo en el workspace y en cartas distintas a la arrastrada */
+.is-dragging-active .editor-card-container:not(.is-drag-source) .card-dropzones-overlay {
+  visibility: visible;
+  opacity: 1;
 }
 
 .dropzone {
   position: absolute;
-  z-index: 100;
-  background-color: rgba(var(--color-primary-rgb), 0.2);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
   opacity: 0;
-  transition: opacity 0.2s;
 }
 
-.dropzone:hover, .dropzone.drag-over {
+/* Solo las cartas destino permiten soltado durante el arrastre */
+.is-dragging-active .editor-card-container:not(.is-drag-source) .dropzone {
+  pointer-events: auto;
+}
+
+.drop-top { top: 0; left: 20%; right: 20%; height: 25%; }
+.drop-bottom { bottom: 0; left: 20%; right: 20%; height: 25%; }
+.drop-left { top: 0; bottom: 0; left: 0; width: 20%; }
+.drop-right { top: 0; bottom: 0; right: 0; width: 20%; }
+.drop-center { top: 25%; bottom: 25%; left: 20%; right: 20%; }
+
+.dropzone.active {
   opacity: 1;
-  border: 2px dashed var(--color-primary);
+  background-color: var(--color-dropzone-bg);
+  border: 2px dashed var(--color-dropzone-border);
+  border-radius: var(--border-radius-md);
+  box-shadow: var(--shadow-glow);
 }
 
-.drop-top { top: 0; left: 0; right: 0; height: 30%; }
-.drop-bottom { bottom: 0; left: 0; right: 0; height: 30%; }
-.drop-left { top: 0; bottom: 0; left: 0; width: 30%; }
-.drop-right { top: 0; bottom: 0; right: 0; width: 30%; }
+.dropzone-indicator {
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-main);
+  border: 1px solid var(--color-dropzone-border);
+  padding: 4px 10px;
+  border-radius: var(--border-radius-pill);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swap-indicator {
+  background-color: var(--color-primary);
+  color: var(--color-text-main);
+  border-color: var(--color-primary-hover);
+  padding: 6px 14px;
+}
+
+.new-column-dropzone {
+  width: 220px;
+  min-width: 220px;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--border-radius-lg);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+  background-color: var(--color-bg-surface);
+}
+
+.is-dragging-active .new-column-dropzone {
+  display: flex;
+}
+
+.new-column-dropzone.active {
+  border-color: var(--color-dropzone-border);
+  background-color: var(--color-dropzone-bg);
+  box-shadow: var(--shadow-glow);
+}
+
+.new-column-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  text-align: center;
+  padding: var(--spacing-md);
+  pointer-events: none;
+}
+
+.new-column-dropzone.active .new-column-content {
+  color: var(--color-primary-hover);
+}
 
 .empty-state {
   width: 100%;
@@ -706,13 +741,15 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
 }
 
 .card-header {
-  padding: var(--spacing-md) var(--spacing-xl);
+  padding: 0.35rem 0.75rem;
   border-bottom: 1px solid var(--color-border);
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: var(--color-surface-hover);
   display: flex;
   align-items: center;
-  gap: var(--spacing-md);
+  justify-content: space-between;
   cursor: grab;
+  user-select: none;
+  min-height: 34px;
 }
 
 .card-header:active {
@@ -723,77 +760,38 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   color: var(--color-text-muted);
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 0.4rem;
+  padding: 2px 6px;
+  border-radius: var(--border-radius-sm);
+  cursor: grab;
+  transition: all var(--transition-fast);
 }
 
-.card-title-group {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--spacing-md);
+.drag-handle:hover {
+  background-color: var(--color-bg-base);
+  color: var(--color-text-main);
 }
 
-.view-title {
-  flex-grow: 1;
+.drag-handle svg {
+  pointer-events: none;
 }
 
-.card-title {
-  font-size: var(--font-size-2xl);
-  font-weight: 700;
-  margin: 0 0 8px 0;
-}
-
-.card-type {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--font-size-sm);
+.card-bar-title {
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--color-text-muted);
-}
-
-.edit-title {
-  flex-grow: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.title-input {
-  font-size: var(--font-size-2xl);
-  font-weight: 700;
-  background: transparent;
-  border: 1px dashed var(--color-border);
-  color: var(--color-text-main);
-  padding: 4px 8px;
-  border-radius: var(--border-radius-sm);
-  width: 100%;
-}
-
-.title-input:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  background: var(--color-bg-base);
-}
-
-.type-select {
-  background: var(--color-bg-base);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-main);
-  padding: 4px 8px;
-  border-radius: var(--border-radius-sm);
-  width: fit-content;
+  letter-spacing: 0.2px;
 }
 
 .card-actions {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-xs);
 }
 
 .action-btn {
   color: var(--color-text-muted);
-  padding: 6px;
+  padding: 4px;
   border-radius: var(--border-radius-sm);
   transition: all var(--transition-fast);
 }
@@ -803,27 +801,29 @@ const onDrop = (e: DragEvent, targetId: string, position: 'top' | 'bottom' | 'le
   color: var(--color-text-main);
 }
 
-.text-success { color: #28a745; }
-.text-danger { color: #dc3545; }
+.text-success { color: var(--color-success); }
+.text-danger { color: var(--color-danger); }
 
 .close-btn {
   color: var(--color-text-muted);
-  font-size: 24px;
+  font-size: 20px;
   line-height: 1;
-  padding: 0 6px;
+  padding: 0 4px;
+  cursor: pointer;
 }
 
 .close-btn:hover {
   color: var(--color-text-main);
 }
 
-/* CARD BODY */
-.card-body {
-  padding: var(--spacing-xl);
+/* CARD BODY MODULAR */
+.card-body.modular-card-body {
+  padding: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xl);
+  flex: 1;
+  background-color: var(--color-surface);
 }
 
 .section-title {
